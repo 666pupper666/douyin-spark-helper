@@ -1,5 +1,5 @@
 {
- "manifest_version":3,"name":"续火花助手 · 后台版","version":"2.1.0","description":"扫描消息会话，自选添加与移除好友，在后台标签页执行每日问候。",
+ "manifest_version":3,"name":"续火花助手 · 后台版","version":"2.2.0","description":"扫描会话、自选好友，支持定时自动打开抖音后台标签并执行问候。",
  "permissions":["storage","alarms","scripting"],"host_permissions":["https://www.douyin.com/*"],
  "background":{"service_worker":"worker.js"},"options_page":"panel.html",
  "action":{"default_title":"打开续火花工作台"},"icons":{"128":"icon.png"},

@@ -1,11 +1,18 @@
 importScripts('scheduler.js');
-const defaults={contactSchema:2,contacts:[],roster:null,manualContacts:[],hiddenContacts:[],message:'晚上好呀 🔥',time:'20:00',enabled:false,tabId:null,logs:[],attempts:{}};
+const defaults={contactSchema:2,contacts:[],roster:null,manualContacts:[],hiddenContacts:[],message:'晚上好呀 🔥',time:'20:00',enabled:false,autoOpen:false,tabId:null,logs:[],attempts:{}};
 let chain=Promise.resolve();const serial=fn=>{const result=chain.then(fn);chain=result.catch(()=>{});return result;};
 async function load(){const{state:saved}=await chrome.storage.local.get('state');const state={...structuredClone(defaults),...saved};let changed=false;if(saved&&saved.contactSchema!==2){state.contactSelectionBackup=saved.contacts||[];state.contacts=[];state.enabled=false;state.contactSchema=2;log(state,'版本更新','需重选好友','已修正重复昵称解析；旧选择已备份，定时已暂停，请重新读取、勾选并保存');changed=true;}if(!Array.isArray(state.roster)){state.roster=[...new Map([...state.contacts,...state.manualContacts].map(c=>[c.key,c])).values()];changed=true;}if(changed)await save(state);return state;}
 async function save(state){await chrome.storage.local.set({state});}
 function log(state,name,status,detail){state.logs.unshift({at:new Date().toISOString(),name,status,detail});state.logs=state.logs.slice(0,300);}
-async function targets(){return(await chrome.tabs.query({url:'https://www.douyin.com/*'})).map(t=>({id:t.id,title:t.title,url:t.url,discarded:t.discarded}));}
-async function tabFor(state){const list=await targets();const tab=list.find(t=>t.id===state.tabId)||(list.length===1?list[0]:null);if(!tab)throw new Error('请选择要使用的抖音标签页；浏览器重启后可能需要重新连接');if(tab.discarded)throw new Error('抖音标签页已被浏览器休眠，请手动刷新后重试');return tab;}
+async function targets(){return(await chrome.tabs.query({url:'https://www.douyin.com/*'})).map(t=>({id:t.id,title:t.title,url:t.url,discarded:t.discarded,status:t.status}));}
+async function waitForTab(tabId){const end=Date.now()+30000;while(Date.now()<end){let tab;try{tab=await chrome.tabs.get(tabId);}catch{throw new Error('自动打开的抖音标签页已关闭');}if(tab.status==='complete'){if(!tab.url?.startsWith('https://www.douyin.com/'))throw new Error('页面跳转到了其他站点，请手动检查登录');return tab;}await new Promise(resolve=>setTimeout(resolve,250));}throw new Error('抖音页面加载超过 30 秒，请检查网络后重试');}
+async function tabFor(state,{allowCreate=false}={}){
+ const list=await targets();let tab=list.find(t=>t.id===state.tabId)||(list.length===1?list[0]:null);
+ if(!tab&&list.length===0&&allowCreate){tab=await chrome.tabs.create({url:'https://www.douyin.com/',active:false});state.tabId=tab.id;log(state,'抖音标签页','已自动打开','在后台新建标签页，不切换前台；等待网页加载');await save(state);tab=await waitForTab(tab.id);}
+ if(!tab)throw new Error(list.length?'有多个抖音页面，请在工作台明确选择标签页':'未打开抖音网页，请打开网页，或启用「到时间自动打开抖音」并保存');
+ if(tab.discarded)throw new Error('抖音标签页已被浏览器休眠，请手动刷新后重试');if(tab.status==='loading')tab=await waitForTab(tab.id);
+ state.tabId=tab.id;return tab;
+}
 async function request(tabId,action,args={}){
  const message={source:'spark-helper',action,...args};
  try{const pong=await chrome.tabs.sendMessage(tabId,{source:'spark-helper',action:'ping'});if(!pong?.ok)throw new Error();}
@@ -13,7 +20,7 @@ async function request(tabId,action,args={}){
  const result=await chrome.tabs.sendMessage(tabId,message);if(!result?.ok)throw new Error(result?.error||'网页未响应，请刷新抖音页');return result.data;
 }
 async function run(dry){
- const state=await load();if(!state.contacts.length)throw new Error('请先读取并勾选好友，再保存');const tab=await tabFor(state);
+ const state=await load();if(!state.contacts.length)throw new Error('请先读取并勾选好友，再保存');const tab=await tabFor(state,{allowCreate:state.autoOpen});
  for(const contact of state.contacts){const key=SparkSchedule.day()+':'+contact.key,alias=SparkSchedule.day()+':name:'+contact.name;
    if(!dry&&(state.attempts[key]||state.attempts[alias])){log(state,contact.name,'跳过','当天已提交或结果待确认');await save(state);continue;}
    try{
@@ -44,7 +51,7 @@ async function dispatch(action,payload){
   const state=await load();if(!payload.message?.trim()||payload.message.length>300)throw new Error('请输入 1～300 字消息');if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(payload.time))throw new Error('请选择发送时间');
   const contacts=payload.contacts.filter(c=>typeof c.key==='string'&&typeof c.name==='string'&&!c.ambiguous).map(c=>({key:c.key,name:c.name,id:c.id||null,attr:c.attr||null,manual:!!c.manual}));
   if(new Set(contacts.map(c=>c.name)).size!==contacts.length)throw new Error('选中的好友存在重名，请先设置唯一备注');
-  if(payload.enabled&&!contacts.length)throw new Error('启用定时前请先勾选好友');Object.assign(state,{contacts,message:payload.message.trim(),time:payload.time,enabled:!!payload.enabled,tabId:Number(payload.tabId)||null});await save(state);return state;
+  if(payload.enabled&&!contacts.length)throw new Error('启用定时前请先勾选好友');Object.assign(state,{contacts,message:payload.message.trim(),time:payload.time,enabled:!!payload.enabled,autoOpen:'autoOpen'in payload?!!payload.autoOpen:state.autoOpen,tabId:Number(payload.tabId)||null});await save(state);return state;
  }
  if(action==='dry')return run(true);if(action==='send')return run(false);
  if(action==='diagnose'){const state=await load();return request((await tabFor(state)).id,'diagnose');}
@@ -56,5 +63,5 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
 });
 async function ensureAlarm(){if(!await chrome.alarms.get('spark-minute'))await chrome.alarms.create('spark-minute',{periodInMinutes:1});}
 chrome.runtime.onInstalled.addListener(ensureAlarm);chrome.runtime.onStartup.addListener(ensureAlarm);
-chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name!=='spark-minute')return;serial(async()=>{const state=await load();if(!SparkSchedule.due(state,new Date()))return;state.lastSlot=SparkSchedule.day()+':'+state.time;await save(state);try{await run(false);}catch(e){log(state,'定时任务','需检查',e.message);await save(state);}});});
+chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name!=='spark-minute')return;serial(async()=>{const state=await load();if(!SparkSchedule.due(state,new Date()))return;state.lastSlot=SparkSchedule.day()+':'+state.time;await save(state);try{await run(false);}catch(e){const latest=await load();log(latest,'定时任务','需检查',e.message);await save(latest);}});});
 chrome.action.onClicked.addListener(()=>chrome.runtime.openOptionsPage());ensureAlarm();

@@ -40,10 +40,8 @@
  function serial(row){return{key:row.key,name:row.name,id:row.id,attr:row.attr,identity:row.id?'会话标识':'显示名（网页未提供会话标识）'};}
  async function openMessages(){
    if(rows().length)return;
-   const controls=all('button,a,[role="button"],span,div').filter(el=>/^(消息|私信)(?:\s*[（(]?\d+\+?[）)]?)?$/.test(norm(el.getAttribute('aria-label')||el.textContent)));
-   const leaves=controls.filter(el=>!controls.some(other=>other!==el&&el.contains(other)));
-   if(leaves.length!==1)throw new Error('未识别到唯一消息入口。请先在抖音打开消息列表，再重新读取；无需录入位置。');
-   click(leaves[0]);await until(()=>rows().length,'消息列表没有加载，请检查登录状态或先打开消息列表');
+   const entry=await until(()=>{const controls=all('button,a,[role="button"],span,div').filter(el=>/^(消息|私信)(?:\s*[（(]?\d+\+?[）)]?)?$/.test(norm(el.getAttribute('aria-label')||el.textContent)));const leaves=controls.filter(el=>!controls.some(other=>other!==el&&el.contains(other)));return leaves.length===1?leaves[0]:null;},'未识别到唯一消息入口，请检查抖音登录状态或先手动展开消息列表');
+   click(entry);await until(()=>rows().length,'消息列表没有加载，请检查登录状态或先打开消息列表');
  }
  function scrollParent(row){for(let p=row?.title.parentElement;p&&p!==document.body;p=p.parentElement)if(p.scrollHeight>p.clientHeight+10&&/auto|scroll/.test(getComputedStyle(p).overflowY))return p;return null;}
  async function scan(){
