@@ -1,0 +1,16 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+*界面预览.png
+test-results/
+playwright-report/
+browser-profile/
+diagnostics/
+reports/
+settings.json
+library.json
+*.zip
+.DS_Store
+Thumbs.db

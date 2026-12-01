@@ -1,0 +1,9 @@
+{
+  "name": "douyin-spark-helper",
+  "version": "2.1.0",
+  "private": true,
+  "description": "抖音网页版会话扫描与后台问候扩展",
+  "scripts": {"test": "node --test test/*.test.cjs"},
+  "devDependencies": {"playwright-core": "1.65.1"},
+  "engines": {"node": ">=22"}
+}
